@@ -1,4 +1,4 @@
-"""Statistics: descriptive measures, correlation, linear regression, intervals.
+"""Statistics: descriptive measures, regression, intervals, hypothesis tests.
 
 All results are numeric (NumPy / SciPy). Each function documents the estimator
 used (for example sample variance with ``ddof=1``) and raises an explicit error
@@ -16,6 +16,15 @@ from scientificlab.mathematics.statistics.descriptive import (
     standard_deviation,
     variance,
 )
+from scientificlab.mathematics.statistics.hypothesis import (
+    HypothesisTest,
+    anova_oneway,
+    chi_square_goodness_of_fit,
+    chi_square_independence,
+    t_test_one_sample,
+    t_test_paired,
+    t_test_welch,
+)
 from scientificlab.mathematics.statistics.inference import (
     ConfidenceInterval,
     confidence_interval_mean,
@@ -30,8 +39,12 @@ from scientificlab.mathematics.statistics.regression import (
 
 __all__ = [
     "ConfidenceInterval",
+    "HypothesisTest",
     "LinearFit",
     "Summary",
+    "anova_oneway",
+    "chi_square_goodness_of_fit",
+    "chi_square_independence",
     "confidence_interval_mean",
     "correlation",
     "covariance",
@@ -44,5 +57,8 @@ __all__ = [
     "normal_quantile",
     "quantile",
     "standard_deviation",
+    "t_test_one_sample",
+    "t_test_paired",
+    "t_test_welch",
     "variance",
 ]

@@ -148,3 +148,124 @@ def test_plot_expressions():
 
 def test_non_object_body():
     assert api.solve([1, 2])["type"] == "Bad"  # type: ignore[arg-type]
+
+
+# --------------------------------------------------------------------- statistics
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("1 2 3", [1.0, 2.0, 3.0]),
+        ("1, 2, 3", [1.0, 2.0, 3.0]),
+        ("1,2,3", [1.0, 2.0, 3.0]),
+        ("3,5 4,25", [3.5, 4.25]),  # decimal commas
+        ("1;2;3\n4", [1.0, 2.0, 3.0, 4.0]),
+        ("-1.5e2 +7", [-150.0, 7.0]),
+        ("  ", []),
+        ([1, 2.5], [1.0, 2.5]),
+    ],
+)
+def test_parse_numbers(text, expected):
+    assert api.parse_numbers(text, "data") == expected
+
+
+@pytest.mark.parametrize(
+    "text", ["1 two 3", "__import__('os')", "nan", "inf 3", "1 2 3 abc", 5, None]
+)
+def test_parse_numbers_rejects_unreadable_input(text):
+    with pytest.raises(api.InvalidInputError):
+        api.parse_numbers(text, "data")
+
+
+def test_parse_numbers_limit():
+    with pytest.raises(api.InvalidInputError, match="at most"):
+        api.parse_numbers(" ".join(["1"] * (api.MAX_VALUES + 1)), "data")
+
+
+def test_statistics_description_and_interval():
+    result = api.statistics({"data": "2 4 4 4 5 5 7 9"})
+    assert "error" not in result, result
+    summary = result["summary"]
+    assert summary["mean"] == 5.0 and summary["median"] == 4.5
+    assert summary["standard_deviation"] == pytest.approx(2.138089935)
+    assert summary["interquartile_range"] == pytest.approx(1.5)
+    ci = result["confidence_interval"]
+    assert ci["lower"] == pytest.approx(3.2125121, rel=1e-6)
+    assert result["ttest"] is None and result["regression"] is None
+    assert [f["title"] for f in result["figures"]] == ["Histogramme"]
+    json.dumps(result, allow_nan=False)
+
+
+def test_statistics_ttest_and_regression():
+    result = api.statistics(
+        {"data": "1 2 3 4 5", "y": "2.1 3.9 6.2 7.8 10.1", "popmean": 3, "level": 0.9}
+    )
+    assert result["ttest"]["statistic"] == pytest.approx(0.0, abs=1e-12)
+    assert result["ttest"]["p_value"] == pytest.approx(1.0)
+    fit = result["regression"]
+    assert fit["slope"] == pytest.approx(1.99) and fit["intercept"] == pytest.approx(
+        0.05
+    )
+    assert fit["correlation"] == pytest.approx(0.99865, abs=1e-4)
+    assert result["confidence_interval"]["level"] == 0.9
+    assert [f["title"] for f in result["figures"]] == [
+        "Histogramme",
+        "Régression linéaire",
+    ]
+
+
+@pytest.mark.parametrize(
+    "request_body",
+    [
+        {"data": ""},
+        {"data": "5"},  # one value: no interval
+        {"data": "3 3 3 3", "popmean": 3},  # constant: t undefined
+        {"data": "1 2 3", "y": "1 2"},
+        {"data": "1 2 3", "y": "4 4 4"},  # constant y
+        {"data": "1 2 3", "bins": 0},
+        {"data": "1 2 3", "level": 1.5},
+        {"data": "1 2 3", "format": "gif"},
+        {"data": "1 x 3"},
+        {},
+    ],
+)
+def test_statistics_errors_are_messages(request_body):
+    result = api.statistics(request_body)
+    assert "error" in result and result["type"]
+
+
+def test_statistics_is_exposed_by_the_server():
+    assert "statistics" in api.HANDLERS
+
+
+# ---------------------------------------------------------------------- animation
+def test_wave_animation_frames():
+    result = api.simulate({"kind": "wave", "values": defaults("wave")})
+    animation = result["animation"]
+    assert animation["type"] == "wave"
+    assert len(animation["frames"]) == len(animation["time"]) <= api.MAX_FRAMES
+    assert all(len(row) == len(animation["x"]) for row in animation["frames"])
+    assert animation["frames"][0] == pytest.approx(
+        [float(f"{v:.5g}") for v in animation["frames"][0]]
+    )
+
+
+def test_projectile_animation_follows_the_trajectory():
+    values = {**defaults("projectile"), "speed": 20, "angle": 45}
+    animation = api.simulate({"kind": "projectile", "values": values})["animation"]
+    assert animation["type"] == "trajectory"
+    assert len(animation["x"]) == len(animation["y"]) == len(animation["time"])
+    assert animation["x"][0] == 0.0 and animation["y"][0] == 0.0
+    assert animation["x"][-1] == pytest.approx(400 / 9.80665, rel=1e-3)
+    assert animation["y"][-1] == pytest.approx(0.0, abs=1e-3)
+
+
+def test_oscillator_animation_starts_at_initial_position():
+    values = {**defaults("oscillator"), "x0": 1.5}
+    animation = api.simulate({"kind": "oscillator", "values": values})["animation"]
+    assert animation["type"] == "oscillator"
+    assert animation["position"][0] == pytest.approx(1.5)
+
+
+@pytest.mark.parametrize("kind", ["free_fall", "rc", "cooling"])
+def test_other_simulations_have_no_animation(kind):
+    assert api.simulate({"kind": kind, "values": defaults(kind)})["animation"] is None

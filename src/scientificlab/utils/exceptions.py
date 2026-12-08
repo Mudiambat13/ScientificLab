@@ -51,3 +51,11 @@ class UnknownUnitError(UnitError):
 
 class IllConditionedWarning(UserWarning):
     """The result is returned but may be inaccurate (large condition number)."""
+
+
+class ApproximationWarning(UserWarning):
+    """Emitted when a result is valid only under an assumption the data strains.
+
+    Example: a chi-square test whose expected counts are too small for the
+    chi-square approximation to be reliable.
+    """

@@ -53,6 +53,8 @@ nav:
       - Physics: guide/physics.md
       - Constants and units: guide/constants-units.md
       - Equation solver: guide/solver.md
+      - Uncertainty: guide/uncertainty.md
+      - Notebooks: guide/notebooks.md
       - Simulations: guide/simulations.md
       - Plots: guide/visualization.md
       - Graphical interface: guide/gui.md
@@ -61,6 +63,7 @@ nav:
       - Physics: reference/physics.md
       - Constants and units: reference/constants-units.md
       - Solvers: reference/solvers.md
+      - Uncertainty: reference/uncertainty.md
       - Simulations: reference/simulations.md
       - Visualization: reference/visualization.md
       - Exceptions: reference/utils.md

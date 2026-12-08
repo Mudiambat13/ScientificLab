@@ -4,17 +4,18 @@
 
 **Mathematical & Physics Computing Toolkit**
 
+<!-- Replace Mudiambat13 with the GitHub account hosting the repository (see docs/releasing.md). -->
 [![PyPI](https://img.shields.io/pypi/v/scientificlab.svg)](https://pypi.org/project/scientificlab/)
 [![Python](https://img.shields.io/pypi/pyversions/scientificlab.svg)](https://pypi.org/project/scientificlab/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/Mudiambat13/ScientificLab/blob/main/LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Build](https://github.com/Mudiambat13/ScientificLab/actions/workflows/ci.yml/badge.svg)](https://github.com/Mudiambat13/ScientificLab/actions/workflows/ci.yml)
-[![Docs](https://github.com/Mudiambat13/ScientificLab/actions/workflows/docs.yml/badge.svg)](https://mudiambat13.github.io/ScientificLab/)
+[![Docs](https://github.com/Mudiambat13/ScientificLab/actions/workflows/docs.yml/badge.svg)](https://Mudiambat13.github.io/ScientificLab/)
 
 > ScientificLab is an open-source Python library for mathematical computation, equation solving, numerical analysis, physics calculations, scientific simulations, and data visualization.
 
 ScientificLab favours **scientific accuracy over feature count**: every function performs a real calculation, validates its inputs, documents its units, sign conventions and limits, and is tested against known reference values. Inconsistent results are never returned silently.
 
-> **Status: v0.7.0 (beta).** All six development phases are complete. While the major version is 0, a minor release may change the public API; every change is listed in the [CHANGELOG](https://github.com/Mudiambat13/ScientificLab/blob/main/CHANGELOG.md). Read the [documentation](https://mudiambat13.github.io/ScientificLab/) or build it locally with `mkdocs serve`.
+> **Status: v0.8.0 (beta).** All six development phases are complete. While the major version is 0, a minor release may change the public API; every change is listed in the [CHANGELOG](CHANGELOG.md). Documentation: [docs/](docs/index.md) (build it with `mkdocs serve`).
 
 ## Gallery
 
@@ -124,10 +125,26 @@ Every figure below is produced by ScientificLab itself (`python scripts/make_rea
 | `linear_regression(x, y)` | Least squares `LinearFit`: slope, intercept, R², standard errors, `predict` (needs >= 3 points, non-constant data) |
 | `confidence_interval_mean(data, level=0.95)` | Student-t confidence interval |
 | `normal_pdf`, `normal_cdf`, `normal_quantile` | Normal distribution |
+| `t_test_one_sample`, `t_test_welch`, `t_test_paired` | Student / Welch / paired t-tests (`alternative` two-sided, less, greater) |
+| `chi_square_goodness_of_fit`, `chi_square_independence` | Chi-square tests (warns if expected counts < 5; no Yates correction) |
+| `anova_oneway(groups)` | One-way analysis of variance |
+
+Tests return a `HypothesisTest` (statistic, p-value, degrees of freedom, assumptions); `reject(alpha)` only compares the p-value with the level you choose.
 
 Plots: `plot_histogram`, `plot_regression`. Results are validated against `scipy.stats`.
 
 <p align="center"><img src="docs/assets/regression.png" alt="Least-squares regression" width="520"></p>
+
+**Measurement uncertainty** (`scientificlab.uncertainty`)
+
+| Function | Description |
+| --- | --- |
+| `Measure(value, error)` | Value with standard uncertainty; `+ - * / **` propagate independent uncertainties to first order; `is_compatible_with` |
+| `propagate(func, *measures)` | First-order propagation through any function (numerical derivatives); warns above 30 % relative uncertainty |
+| `monte_carlo(func, *measures)` | Sampling check that captures non-linearity |
+| `weighted_mean`, `from_constant`, `sqrt`, `exp`, `log`, `sin`, `cos` | Combine measurements, CODATA constants with uncertainty, elementary functions |
+
+Correlations are not tracked (`x - x` is not exactly 0): see the [guide](docs/guide/uncertainty.md).
 
 **Simulations (Phase 5)** (`scientificlab.simulations`)
 
@@ -142,7 +159,7 @@ Plots: `plot_histogram`, `plot_regression`. Results are validated against `scipy
 
 Each result states its `method`, model `notes` and derived `summary`. Tests compare against closed-form references, independent ODE integration, energy conservation and convergence order.
 
-**Graphical interface** - `scientificlab-gui` (or `python -m scientificlab.gui`) opens a local page in your browser with live sliders for every simulation, the equation solver, function plots, unit conversion and the constants table; plots export to PNG, SVG or PDF. It uses only the standard library (no Tkinter, no new dependency) and is reachable only from your own computer: loopback address, per-session token, `Host`/`Origin` checks.
+**Graphical interface** - `scientificlab-gui` (or `python -m scientificlab.gui`) opens a local page in your browser with live sliders and an animation for the projectile, oscillator and string wave, a statistics tab (paste data: summary, confidence interval, t-test, regression, histogram), the equation solver, function plots, unit conversion and the constants table; plots export to PNG, SVG or PDF. It uses only the standard library (no Tkinter, no new dependency) and is reachable only from your own computer: loopback address, per-session token, `Host`/`Origin` checks.
 
 **Scientific tools (Phase 4)**
 
@@ -253,7 +270,7 @@ src/scientificlab/
 │                  numerical_methods (all done) | statistics (done)
 ├── physics/       mechanics | electricity | thermodynamics | optics | waves
 │                  fluid_mechanics (all done)
-├── units/  constants/  solvers/  visualization/  simulations/  gui/  utils/
+├── units/  constants/  solvers/  uncertainty/  visualization/  simulations/  gui/  utils/
 tests/  examples/  notebooks/  docs/  scripts/
 ```
 
@@ -262,6 +279,10 @@ Each concern is separated: validation (`utils.validation`), computation (module 
 ## Technologies
 
 NumPy (numerics), SciPy (ODE integration, adaptive quadrature), SymPy (exact symbolic computation), Pytest, Ruff (lint + format), MyPy (strict typing), GitHub Actions (CI, PyPI release, docs), MkDocs Material + mkdocstrings (documentation). Matplotlib (plots) and Pint (units) since Phase 4. Pandas and Pydantic will be added only if a phase needs them.
+
+## Notebooks
+
+Four executed tutorials in [`notebooks/`](notebooks/): quick start, simulations, statistics and hypothesis tests, measurement uncertainty. They are generated by `scripts/make_notebooks.py` and executed by the tests.
 
 ## Tests and quality
 
@@ -285,12 +306,13 @@ Tests use known reference values (Vieta's relations, free fall of `g/2` metres i
 - [x] **Phase 5 - Simulations:** projectile, oscillator, RC circuit, cooling, wave propagation
 - [x] **Phase 6 - Publication:** documentation site, CI, PyPI release workflow
 - [x] **0.7.0:** `statistics` module, README illustrations
-- [ ] **Next:** notebooks, 1.0.0 once the API has stabilised
+- [x] **0.8.0:** hypothesis tests, measurement uncertainty, statistics tab and animations in the GUI, notebooks
+- [ ] **Next:** 1.0.0 once the API has stabilised (feedback welcome)
 
 ## Contributing
 
-See [CONTRIBUTING.md](https://github.com/Mudiambat13/ScientificLab/blob/main/CONTRIBUTING.md). Issues and pull requests are welcome (templates are provided). Security reports: see [SECURITY.md](https://github.com/Mudiambat13/ScientificLab/blob/main/SECURITY.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Issues and pull requests are welcome (templates are provided). Security reports: see [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](https://github.com/Mudiambat13/ScientificLab/blob/main/LICENSE)
+[MIT](LICENSE)

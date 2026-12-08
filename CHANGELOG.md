@@ -4,6 +4,25 @@ All notable changes are documented here. The project follows
 [Semantic Versioning](https://semver.org/) and the
 [Keep a Changelog](https://keepachangelog.com/) format.
 
+## [0.8.0] - 2026-12-05
+
+### Added
+- `mathematics.statistics`: `t_test_one_sample`, `t_test_welch`, `t_test_paired`,
+  `chi_square_goodness_of_fit`, `chi_square_independence`, `anova_oneway`, returning
+  a `HypothesisTest` (statistic, p-value, degrees of freedom, assumptions). Values
+  are validated against `scipy.stats`.
+- `ApproximationWarning` (expected counts below 5, relative uncertainty above 30 %).
+- New package `scientificlab.uncertainty`: `Measure`, `propagate`, `monte_carlo`,
+  `weighted_mean`, `from_constant`, `sqrt`, `exp`, `log`, `sin`, `cos`.
+- GUI: **Statistiques** tab (summary, confidence interval, t-test, regression,
+  histogram; decimal commas accepted) and play/pause animations for the projectile,
+  oscillator and string wave. Security model unchanged.
+- Four executed tutorial notebooks in `notebooks/`, checked by `tests/test_notebooks.py`
+  (dev extra now includes `nbformat`, `nbclient`, `ipykernel`).
+
+### Changed
+- `Measure.__str__` uses a common power of ten for very small or large values.
+
 ## [0.7.0] - 2026-11-12
 
 ### Added

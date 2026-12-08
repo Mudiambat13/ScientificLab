@@ -54,4 +54,45 @@ Sample statistics use `ddof=1` unless stated; quantiles follow the common
 and constant data (no variance) raises `InvalidInputError` instead of returning a
 meaningless fit.
 
+### Hypothesis tests
+
+```python
+from scientificlab.mathematics.statistics import (
+    anova_oneway,
+    chi_square_goodness_of_fit,
+    chi_square_independence,
+    t_test_one_sample,
+    t_test_welch,
+)
+
+test = t_test_one_sample([2, 4, 6], 0.0)  # H0: mean = 0
+print(test.statistic, test.df, round(test.p_value, 4))  # 3.464101615137754 2.0 0.0742
+print(test.reject(0.05))  # False
+
+welch = t_test_welch([1.0, 2.0, 3.0, 4.0], [2.0, 3.0, 4.0, 5.0])
+print(
+    round(welch.statistic, 4), welch.df, round(welch.p_value, 4)
+)  # -1.0954 6.0 0.3153
+
+die = chi_square_goodness_of_fit([5, 8, 9, 8, 10, 20])  # a fair die?
+print(die.statistic, die.df, round(die.p_value, 4))  # 13.4 5.0 0.0199
+
+table = chi_square_independence([[30, 20, 25], [15, 35, 40]])
+print(round(table.statistic, 3), table.df, round(table.p_value, 4))  # 11.282 2.0 0.0035
+
+anova = anova_oneway([[1, 2, 3], [2, 3, 4], [3, 4, 5]])
+print(anova.statistic, anova.df, round(anova.p_value, 4))  # 3.0 (2.0, 6.0) 0.125
+```
+
+Every test returns a `HypothesisTest` (statistic, p-value, degrees of freedom,
+assumptions, details). The p-value is the probability, **if the null hypothesis
+were true**, of a result at least as extreme as the one observed; it is *not*
+the probability that the null hypothesis is true, and `reject(alpha)` only
+compares it with the level you choose. Available tests: one-sample, Welch
+(unequal variances) and paired t-tests with `alternative` = `"two-sided"`,
+`"less"` or `"greater"`; chi-square goodness of fit and independence (no Yates
+correction); one-way ANOVA. Constant data, mismatched lengths, proportions given
+instead of counts, and similar inputs raise `InvalidInputError`; expected counts
+below 5 emit an `ApproximationWarning`.
+
 See the [API reference](../reference/mathematics.md) for every function.

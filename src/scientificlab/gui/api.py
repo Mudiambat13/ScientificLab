@@ -10,6 +10,7 @@ import base64
 import dataclasses
 import io
 import math
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -19,6 +20,13 @@ import sympy as sp
 from matplotlib.figure import Figure
 
 from scientificlab.constants import list_constants
+from scientificlab.mathematics.statistics import (
+    confidence_interval_mean,
+    correlation,
+    describe,
+    linear_regression,
+    t_test_one_sample,
+)
 from scientificlab.simulations import (
     SimulationResult,
     simulate_cooling,
@@ -33,6 +41,8 @@ from scientificlab.units import convert
 from scientificlab.utils.exceptions import InvalidInputError, ScientificLabError
 from scientificlab.visualization import (
     plot_functions,
+    plot_histogram,
+    plot_regression,
     plot_simulation,
     plot_trajectory,
     plot_wave_snapshots,
@@ -40,6 +50,9 @@ from scientificlab.visualization import (
 
 MAX_TEXT = 500
 MAX_LINES = 10
+MAX_VALUES = 10_000
+MAX_FRAMES = 120
+MAX_POINTS = 240
 _FORMATS = ("svg", "png", "pdf")
 
 
@@ -124,6 +137,46 @@ def _guard(
     wrapper.__name__ = handler.__name__
     wrapper.__doc__ = handler.__doc__
     return wrapper
+
+
+# ------------------------------------------------------------------- animation
+def _thin(values: np.ndarray, count: int) -> np.ndarray:
+    """Pick at most ``count`` evenly spaced entries along the first axis."""
+    if values.shape[0] <= count:
+        return values
+    indices = np.linspace(0, values.shape[0] - 1, count).round().astype(int)
+    return np.asarray(values[indices])
+
+
+def _sig(values: np.ndarray, digits: int = 5) -> list[Any]:
+    """Round to ``digits`` significant digits (keeps JSON small), as nested lists."""
+    array = np.asarray(values, dtype=float)
+    if array.ndim > 1:
+        return [_sig(row, digits) for row in array]
+    return [float(f"{v:.{digits}g}") for v in array]
+
+
+def _series_animation(kind: str, result: SimulationResult) -> dict[str, Any] | None:
+    """Data for a client-side animation of the trajectory / oscillator."""
+    time = np.asarray(result.time, dtype=float)
+    if kind == "projectile":
+        idx = np.linspace(0, time.size - 1, min(time.size, MAX_POINTS)).round()
+        pick = idx.astype(int)
+        return {
+            "type": "trajectory",
+            "time": _sig(time[pick]),
+            "x": _sig(result.series["x (m)"][pick]),
+            "y": _sig(result.series["y (m)"][pick]),
+        }
+    if kind == "oscillator":
+        pick = np.linspace(0, time.size - 1, min(time.size, MAX_POINTS * 2))
+        pick = pick.round().astype(int)
+        return {
+            "type": "oscillator",
+            "time": _sig(time[pick]),
+            "position": _sig(result.series["x (m)"][pick]),
+        }
+    return None
 
 
 # ----------------------------------------------------------------- simulations
@@ -224,8 +277,14 @@ SIMULATION_FORMS: dict[str, tuple[str, tuple[Param, ...]]] = {
 
 def _run_simulation(
     kind: str, p: Mapping[str, Any]
-) -> tuple[list[tuple[str, Figure]], dict[str, Any], tuple[str, ...], str]:
-    """Run ``kind`` and return (titled figures, summary, notes, method)."""
+) -> tuple[
+    list[tuple[str, Figure]],
+    dict[str, Any],
+    tuple[str, ...],
+    str,
+    dict[str, Any] | None,
+]:
+    """Run ``kind``; return (titled figures, summary, notes, method, animation)."""
 
     def num(name: str) -> float:
         return _number(p, name)
@@ -315,15 +374,29 @@ def _run_simulation(
         )
         drift = float((wave.energy.max() - wave.energy.min()) / wave.energy.mean())
         summary = {**wave.summary, "energy_relative_drift": drift}
+        frames = _thin(wave.displacement, MAX_FRAMES)
+        animation = {
+            "type": "wave",
+            "x": _sig(wave.x),
+            "time": _sig(_thin(wave.time, MAX_FRAMES)),
+            "frames": _sig(frames),
+        }
         return (
             [("Profils", plot_wave_snapshots(wave))],
             summary,
             wave.notes,
             wave.method,
+            animation,
         )
     else:
         raise InvalidInputError(f"Unknown simulation {kind!r}.")
-    return figures, dict(result.summary), result.notes, result.method
+    return (
+        figures,
+        dict(result.summary),
+        result.notes,
+        result.method,
+        _series_animation(kind, result),
+    )
 
 
 @_guard
@@ -336,12 +409,13 @@ def simulate(params: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(values, Mapping):
         raise InvalidInputError("values must be an object.")
     fmt = str(params.get("format", "svg"))
-    figures, summary, notes, method = _run_simulation(str(kind), values)
+    figures, summary, notes, method, animation = _run_simulation(str(kind), values)
     return {
         "figures": [{"title": t, **_render(f, fmt)} for t, f in figures],
         "summary": summary,
         "notes": list(notes),
         "method": method,
+        "animation": animation,
     }
 
 
@@ -463,6 +537,109 @@ def plot_expressions(params: Mapping[str, Any]) -> dict[str, Any]:
     return _render(fig, str(params.get("format", "svg")))
 
 
+# ------------------------------------------------------------------- statistics
+_TOKEN_SPLIT = re.compile(r"[\s;]+")
+_DECIMAL_COMMA = re.compile(r"^[-+]?\d+,\d+(?:[eE][-+]?\d+)?$")
+
+
+def parse_numbers(text: object, name: str) -> list[float]:
+    """Read numbers typed by a person (no ``eval``).
+
+    Separators: spaces, line breaks, semicolons. A comma between two digits
+    (``3,5``) is a **decimal comma**; commas followed by a space or ending a token
+    (``1, 2, 3``) separate values. Anything unreadable is an error, never skipped.
+
+    Raises:
+        InvalidInputError: Not text, too long, unreadable token, non-finite value,
+            or more than ``MAX_VALUES`` numbers.
+    """
+    if isinstance(text, Sequence) and not isinstance(text, str):
+        text = " ".join(str(v) for v in text)
+    if not isinstance(text, str):
+        raise InvalidInputError(f"{name} must be text with numbers.")
+    if len(text) > 100_000:
+        raise InvalidInputError(f"{name} is too long.")
+    numbers: list[float] = []
+    for token in _TOKEN_SPLIT.split(text.strip()):
+        if not token:
+            continue
+        pieces = (
+            [token.replace(",", ".")]
+            if _DECIMAL_COMMA.match(token)
+            else [t for t in token.split(",") if t]
+        )
+        for piece in pieces:
+            try:
+                value = float(piece)
+            except ValueError as error:
+                raise InvalidInputError(
+                    f"{name}: unreadable value {piece[:20]!r}."
+                ) from error
+            if not math.isfinite(value):
+                raise InvalidInputError(f"{name}: values must be finite.")
+            numbers.append(value)
+    if len(numbers) > MAX_VALUES:
+        raise InvalidInputError(f"{name}: at most {MAX_VALUES} values.")
+    return numbers
+
+
+@_guard
+def statistics(params: Mapping[str, Any]) -> dict[str, Any]:
+    """Describe a sample; optionally test its mean and regress ``y`` on ``x``.
+
+    ``data`` is always required. With ``y`` too, ``data`` is ``x`` and a linear
+    regression is added. ``popmean`` adds a one-sample t-test.
+    """
+    fmt = str(params.get("format", "svg"))
+    data = parse_numbers(params.get("data"), "data")
+    level = 0.95 if params.get("level") in (None, "") else _number(params, "level")
+    bins = 10 if params.get("bins") in (None, "") else int(_number(params, "bins"))
+    if not 1 <= bins <= 200:
+        raise InvalidInputError("bins must be between 1 and 200.")
+    summary = describe(data)
+    interval = confidence_interval_mean(data, level)
+    result: dict[str, Any] = {
+        "summary": {
+            **dataclasses.asdict(summary),
+            "interquartile_range": summary.interquartile_range,
+        },
+        "confidence_interval": dataclasses.asdict(interval),
+        "ttest": None,
+        "regression": None,
+        "notes": [
+            "Écart type et variance d'échantillon (dénominateur n - 1). "
+            "L'intervalle de confiance est celui de la moyenne (loi de Student)."
+        ],
+    }
+    figures: list[tuple[str, Figure]] = [
+        ("Histogramme", plot_histogram(data, bins=bins))
+    ]
+    if params.get("popmean") not in (None, ""):
+        test = t_test_one_sample(data, _number(params, "popmean"))
+        result["ttest"] = {
+            "name": test.name,
+            "statistic": test.statistic,
+            "p_value": test.p_value,
+            "df": test.df,
+            "assumptions": list(test.assumptions),
+        }
+    if params.get("y") not in (None, ""):
+        y = parse_numbers(params.get("y"), "y")
+        if len(y) != len(data):
+            raise InvalidInputError(
+                f"x and y must have the same number of values, got {len(data)} and "
+                f"{len(y)}."
+            )
+        fit = linear_regression(data, y)
+        result["regression"] = {
+            **dataclasses.asdict(fit),
+            "correlation": correlation(data, y),
+        }
+        figures.append(("Régression linéaire", plot_regression(data, y, fit)))
+    result["figures"] = [{"title": t, **_render(f, fmt)} for t, f in figures]
+    return result
+
+
 HANDLERS: dict[str, Callable[[Mapping[str, Any]], dict[str, Any]]] = {
     "schema": schema,
     "constants": constants,
@@ -470,4 +647,5 @@ HANDLERS: dict[str, Callable[[Mapping[str, Any]], dict[str, Any]]] = {
     "solve": solve,
     "plot": plot_expressions,
     "simulate": simulate,
+    "statistics": statistics,
 }

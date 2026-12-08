@@ -1,6 +1,6 @@
 name: Release
 
-# Publishes to PyPI when a tag like v0.7.0 is pushed (PyPI "Trusted Publishing":
+# Publishes to PyPI when a tag like v0.8.0 is pushed (PyPI "Trusted Publishing":
 # no API token is stored in GitHub). One-time setup is described in
 # docs/releasing.md. Run manually (workflow_dispatch) to publish to TestPyPI.
 

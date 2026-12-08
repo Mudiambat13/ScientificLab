@@ -64,6 +64,12 @@
            border: 1px solid var(--bad); border-radius: 7px; padding: 8px 10px; margin-top: 10px; }
   .warn { color: var(--warn); font-size: 13px; margin: 4px 0; }
   .note { color: var(--muted); font-size: 13px; margin: 4px 0; }
+  canvas.anim { width: 100%; height: auto; background: var(--bg); border: 1px solid var(--line);
+                border-radius: 8px; display: block; }
+  .anim-controls { display: grid; grid-template-columns: auto 1fr auto; gap: 10px;
+                   align-items: center; margin-top: 8px; }
+  .anim-controls input[type=range] { width: 100%; accent-color: var(--accent); }
+  .anim-controls select { width: auto; padding: 4px 6px; }
   .hidden { display: none; }
   code { font-family: ui-monospace, Menlo, Consolas, monospace; }
   footer { max-width: 1200px; margin: 0 auto; padding: 4px 16px 24px; color: var(--muted);
@@ -171,6 +177,7 @@ function buildSimulations(schema) {
       return again.error ? again : {...again.figures.find((g) => g.title === f.title)};
     })));
     out.append(card);
+    if (result.animation) out.append(animationView(result.animation));
     const rows = Object.entries(result.summary).map(([k, v]) => h("tr", {}, h("td", {}, SUMMARY_LABELS[k] || k), h("td", {class: "num"}, fmt(v))));
     out.append(h("div", {class: "card"}, h("h2", {}, "Résultats"), h("table", {}, rows),
       h("div", {class: "note"}, "Méthode : " + result.method),
@@ -214,6 +221,146 @@ function buildSimulations(schema) {
   }
   kindSelect.addEventListener("change", buildForm);
   buildForm();
+  return root;
+}
+
+// -------------------------------------------------------------- animation
+function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function animationView(anim) {
+  const W = 960, H = 420, M = 36;
+  const canvas = h("canvas", {class: "anim", width: W, height: H, role: "img",
+    "aria-label": "Animation de la simulation"});
+  const ctx = canvas.getContext("2d");
+  const frames = anim.type === "wave" ? anim.frames.length : anim.time.length;
+  const times = anim.time;
+  const lastTime = times[times.length - 1];
+  let index = 0, playing = false, last = 0, progress = 0, speed = 1;
+  const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const range = h("input", {type: "range", min: 0, max: frames - 1, value: 0, step: 1, "aria-label": "Instant de l'animation"});
+  const play = h("button", {class: "btn ghost", "aria-label": "Lecture / pause"}, "▶ Lecture");
+  const speedSel = h("select", {"aria-label": "Vitesse"}, [["0.25", "×0,25"], ["0.5", "×0,5"], ["1", "×1"], ["2", "×2"]].map(([v, l]) => h("option", {value: v, selected: v === "1"}, l)));
+  const controls = h("div", {class: "anim-controls"}, play, range, speedSel);
+
+  // Static scales computed once from the data.
+  let ampl = 1, xs = [], ys = [], xmax = 1, ymax = 1, pmax = 1;
+  if (anim.type === "wave") { ampl = Math.max(1e-12, ...anim.frames.map((f) => Math.max(...f.map(Math.abs)))); }
+  if (anim.type === "trajectory") { xmax = Math.max(1e-9, ...anim.x); ymax = Math.max(1e-9, ...anim.y); }
+  if (anim.type === "oscillator") { pmax = Math.max(1e-12, ...anim.position.map(Math.abs)); }
+
+  function line(points, color, width) {
+    ctx.beginPath(); points.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+  }
+  function draw() {
+    const ink = cssVar("--ink"), muted = cssVar("--muted"), accent = cssVar("--accent"), grid = cssVar("--line");
+    ctx.clearRect(0, 0, W, H);
+    ctx.font = "16px system-ui, sans-serif"; ctx.fillStyle = muted;
+    if (anim.type === "wave") {
+      const n = anim.x.length, xm = anim.x[n - 1] || 1;
+      line([[M, H / 2], [W - M, H / 2]], grid, 1);
+      const f = anim.frames[index];
+      line(f.map((v, i) => [M + (anim.x[i] / xm) * (W - 2 * M), H / 2 - (v / ampl) * (H / 2 - M)]), accent, 3);
+      ctx.fillStyle = ink; [[M, H / 2], [W - M, H / 2]].forEach(([px, py]) => { ctx.beginPath(); ctx.arc(px, py, 5, 0, 7); ctx.fill(); });
+    } else if (anim.type === "trajectory") {
+      const scale = Math.min((W - 2 * M) / xmax, (H - 2 * M) / ymax);
+      const px = (x) => M + x * scale, py = (y) => H - M - y * scale;
+      line([[M, H - M], [W - M, H - M]], grid, 1);
+      line(anim.x.map((x, i) => [px(x), py(anim.y[i])]), grid, 2);
+      line(anim.x.slice(0, index + 1).map((x, i) => [px(x), py(anim.y[i])]), accent, 3);
+      ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(px(anim.x[index]), py(anim.y[index]), 9, 0, 7); ctx.fill();
+    } else {
+      const cx = W / 2 + (anim.position[index] / pmax) * (W / 2 - 3 * M), cy = H / 2, wall = M;
+      line([[wall, cy - 60], [wall, cy + 60]], ink, 5);
+      const coils = 14, pts = [[wall, cy]], len = cx - 40 - wall;
+      for (let i = 1; i <= coils; i++) pts.push([wall + (i - 0.5) * len / coils, cy + (i % 2 ? -22 : 22)]);
+      pts.push([cx - 40, cy]); line(pts, muted, 3);
+      ctx.fillStyle = accent; ctx.fillRect(cx - 40, cy - 40, 80, 80);
+    }
+    ctx.fillStyle = muted; ctx.textAlign = "right";
+    ctx.fillText(`t = ${fmt(times[index])} s`, W - 12, 24); ctx.textAlign = "left";
+  }
+  function setIndex(i) { index = Math.max(0, Math.min(frames - 1, i)); range.value = index; progress = index / (frames - 1 || 1); draw(); }
+  function tick(now) {
+    if (!canvas.isConnected) return;               // tab or simulation replaced: stop
+    if (playing) {
+      progress += ((now - last) / 6000) * speed; last = now;
+      if (progress >= 1) { progress = 0; }
+      const i = Math.round(progress * (frames - 1)); if (i !== index) { index = i; range.value = i; draw(); }
+    }
+    requestAnimationFrame(tick);
+  }
+  function toggle(on) { playing = on; last = performance.now(); play.textContent = on ? "❚❚ Pause" : "▶ Lecture"; }
+  play.addEventListener("click", () => toggle(!playing));
+  range.addEventListener("input", () => { toggle(false); setIndex(Number(range.value)); });
+  speedSel.addEventListener("change", () => { speed = Number(speedSel.value); });
+  draw(); requestAnimationFrame(tick);
+  if (!reduce) toggle(true);
+  return h("div", {class: "card"}, h("h2", {}, "Animation"), canvas, controls,
+    h("div", {class: "note"}, `Durée simulée : ${fmt(lastTime)} s, jouée en 6 s à vitesse ×1. Les mêmes données que les graphiques ci-dessus.`));
+}
+
+// ------------------------------------------------------------- statistiques
+function buildStatistics() {
+  const data = h("textarea", {"aria-label": "Données"}, "2 4 4 4 5 5 7 9");
+  const ys = h("textarea", {"aria-label": "Valeurs de y"}, "");
+  const popmean = h("input", {type: "number", step: "any", placeholder: "optionnel : test de la moyenne"});
+  const level = h("input", {type: "number", step: "0.01", min: 0.5, max: 0.999, value: 0.95});
+  const bins = h("input", {type: "number", step: 1, min: 1, max: 200, value: 10});
+  const out = h("div");
+  let seq = 0;
+  const body = (format) => ({data: data.value, y: ys.value.trim() === "" ? null : ys.value,
+    popmean: popmean.value === "" ? null : Number(popmean.value),
+    level: level.value === "" ? null : Number(level.value), bins: bins.value === "" ? null : Number(bins.value), format});
+  const label = {count: "Effectif n", mean: "Moyenne", median: "Médiane", standard_deviation: "Écart type (n − 1)",
+    minimum: "Minimum", maximum: "Maximum", q1: "1er quartile", q3: "3e quartile", interquartile_range: "Écart interquartile"};
+  const fr = {"independent observations": "observations indépendantes",
+    "approximately normal data, or a large sample": "données à peu près normales, ou grand échantillon"};
+  const pfmt = (p) => p < 1e-4 ? p.toExponential(2) : p.toFixed(4);
+  async function run() {
+    const mine = ++seq;
+    const result = await api("statistics", body("svg"));
+    if (mine !== seq) return;
+    out.replaceChildren();
+    if (result.error) { out.append(errorBox(result.error)); return; }
+    const rows = Object.entries(label).map(([k, t]) => h("tr", {}, h("td", {}, t), h("td", {class: "num"}, fmt(result.summary[k]))));
+    const ci = result.confidence_interval;
+    out.append(h("div", {class: "card"}, h("h2", {}, "Description"), h("table", {}, rows),
+      h("div", {class: "chips"}, h("span", {class: "chip"}, `IC ${Math.round(ci.level * 1000) / 10} % de la moyenne : [${fmt(ci.lower)} ; ${fmt(ci.upper)}]`)),
+      result.notes.map((n) => h("div", {class: "note"}, n))));
+    if (result.ttest) {
+      const t = result.ttest;
+      out.append(h("div", {class: "card"}, h("h2", {}, "Test de Student sur la moyenne"),
+        h("table", {}, h("tr", {}, h("td", {}, "Statistique t"), h("td", {class: "num"}, fmt(t.statistic))),
+          h("tr", {}, h("td", {}, "Degrés de liberté"), h("td", {class: "num"}, fmt(t.df))),
+          h("tr", {}, h("td", {}, "p-value (bilatérale)"), h("td", {class: "num"}, pfmt(t.p_value)))),
+        h("div", {class: "note"}, "La p-value est la probabilité d'obtenir un écart au moins aussi grand si la moyenne vraie valait la valeur testée ; ce n'est pas la probabilité que cette hypothèse soit vraie."),
+        t.assumptions.map((a) => h("div", {class: "note"}, "Hypothèse : " + (fr[a] || a)))));
+    }
+    if (result.regression) {
+      const r = result.regression;
+      out.append(h("div", {class: "card"}, h("h2", {}, "Régression linéaire y = a·x + b"), h("table", {},
+        [["Pente a", `${fmt(r.slope)} ± ${fmt(r.slope_stderr)}`], ["Ordonnée b", `${fmt(r.intercept)} ± ${fmt(r.intercept_stderr)}`],
+         ["R²", fmt(r.r_squared)], ["Corrélation de Pearson", fmt(r.correlation)], ["Écart type résiduel", fmt(r.residual_std)], ["Points", fmt(r.n)]]
+          .map(([k, v]) => h("tr", {}, h("td", {}, k), h("td", {class: "num"}, v)))),
+        h("div", {class: "note"}, "Les ± sont des erreurs-types (1 σ).")));
+    }
+    const card = h("div", {class: "card"});
+    result.figures.forEach((f) => card.append(figureView(f.title, f, async (fmtName) => {
+      const again = await api("statistics", body(fmtName));
+      return again.error ? again : {...again.figures.find((g) => g.title === f.title)};
+    })));
+    out.append(card);
+  }
+  const runSoon = debounce(run, 350);
+  for (const el of [data, ys, popmean, level, bins]) el.addEventListener("input", runSoon);
+  const two = (a, b) => h("div", {style: "display:grid;grid-template-columns:1fr 1fr;gap:8px"}, a, b);
+  const root = h("div", {class: "grid"}, h("div", {class: "card"}, h("h2", {}, "Données"),
+    h("label", {}, "Valeurs de x (espaces, retours à la ligne ou « ; » ; une virgule entre deux chiffres est décimale : 3,5)"), data,
+    h("label", {}, "Valeurs de y (optionnel, même nombre : ajoute une régression)"), ys,
+    h("label", {}, "Moyenne à tester (optionnel)"), popmean,
+    h("label", {}, "Niveau de confiance  /  classes de l'histogramme"), two(level, bins)), out);
+  run();
   return root;
 }
 
@@ -327,12 +474,12 @@ function buildUnits() {
 }
 
 // ---------------------------------------------------------------------- app
-const TABS = [["Simulations", "sim"], ["Équations", "solver"], ["Fonctions", "plot"], ["Unités et constantes", "units"]];
+const TABS = [["Simulations", "sim"], ["Équations", "solver"], ["Fonctions", "plot"], ["Statistiques", "stats"], ["Unités et constantes", "units"]];
 async function start() {
   const schema = await api("schema");
   const main = document.getElementById("main");
   const nav = document.getElementById("tabs");
-  const builders = {sim: () => buildSimulations(schema), solver: buildSolver, plot: buildPlot, units: buildUnits};
+  const builders = {sim: () => buildSimulations(schema), solver: buildSolver, plot: buildPlot, stats: buildStatistics, units: buildUnits};
   const cache = {};
   function select(id) {
     for (const b of nav.children) b.setAttribute("aria-selected", String(b.dataset.id === id));
