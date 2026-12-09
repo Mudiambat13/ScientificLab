@@ -1,0 +1,163 @@
+diff --git a/.github/workflows/docs.yml b/.github/workflows/docs.yml
+index 48db39f..34b4e1e 100644
+--- a/.github/workflows/docs.yml
++++ b/.github/workflows/docs.yml
+@@ -12,7 +12,7 @@ permissions:
+ 
+ concurrency:
+   group: pages
+-  cancel-in-progress: true
++  cancel-in-progress: false
+ 
+ jobs:
+   deploy:
+@@ -33,4 +33,4 @@ jobs:
+         with:
+           path: site
+       - id: deployment
+-        uses: actions/deploy-pages@v4
++        uses: actions/deploy-pages@v5
+diff --git a/.github/workflows/jekyll-gh-pages.yml b/.github/workflows/jekyll-gh-pages.yml
+deleted file mode 100644
+index 67be9b0..0000000
+--- a/.github/workflows/jekyll-gh-pages.yml
++++ /dev/null
+@@ -1,51 +0,0 @@
+-# Sample workflow for building and deploying a Jekyll site to GitHub Pages
+-name: Deploy Jekyll with GitHub Pages dependencies preinstalled
+-
+-on:
+-  # Runs on pushes targeting the default branch
+-  push:
+-    branches: ["main"]
+-
+-  # Allows you to run this workflow manually from the Actions tab
+-  workflow_dispatch:
+-
+-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
+-permissions:
+-  contents: read
+-  pages: write
+-  id-token: write
+-
+-# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
+-# However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
+-concurrency:
+-  group: "pages"
+-  cancel-in-progress: false
+-
+-jobs:
+-  # Build job
+-  build:
+-    runs-on: ubuntu-latest
+-    steps:
+-      - name: Checkout
+-        uses: actions/checkout@v4
+-      - name: Setup Pages
+-        uses: actions/configure-pages@v5
+-      - name: Build with Jekyll
+-        uses: actions/jekyll-build-pages@v1
+-        with:
+-          source: ./
+-          destination: ./_site
+-      - name: Upload artifact
+-        uses: actions/upload-pages-artifact@v3
+-
+-  # Deployment job
+-  deploy:
+-    environment:
+-      name: github-pages
+-      url: ${{ steps.deployment.outputs.page_url }}
+-    runs-on: ubuntu-latest
+-    needs: build
+-    steps:
+-      - name: Deploy to GitHub Pages
+-        id: deployment
+-        uses: actions/deploy-pages@v5
+diff --git a/.github/workflows/static.yml b/.github/workflows/static.yml
+deleted file mode 100644
+index 460f782..0000000
+--- a/.github/workflows/static.yml
++++ /dev/null
+@@ -1,43 +0,0 @@
+-# Simple workflow for deploying static content to GitHub Pages
+-name: Deploy static content to Pages
+-
+-on:
+-  # Runs on pushes targeting the default branch
+-  push:
+-    branches: ["main"]
+-
+-  # Allows you to run this workflow manually from the Actions tab
+-  workflow_dispatch:
+-
+-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
+-permissions:
+-  contents: read
+-  pages: write
+-  id-token: write
+-
+-# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
+-# However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
+-concurrency:
+-  group: "pages"
+-  cancel-in-progress: false
+-
+-jobs:
+-  # Single deploy job since we're just deploying
+-  deploy:
+-    environment:
+-      name: github-pages
+-      url: ${{ steps.deployment.outputs.page_url }}
+-    runs-on: ubuntu-latest
+-    steps:
+-      - name: Checkout
+-        uses: actions/checkout@v4
+-      - name: Setup Pages
+-        uses: actions/configure-pages@v5
+-      - name: Upload artifact
+-        uses: actions/upload-pages-artifact@v3
+-        with:
+-          # Upload entire repository
+-          path: '.'
+-      - name: Deploy to GitHub Pages
+-        id: deployment
+-        uses: actions/deploy-pages@v5
+diff --git a/docs/releasing.md b/docs/releasing.md
+index a2f52f0..f089f21 100644
+--- a/docs/releasing.md
++++ b/docs/releasing.md
+@@ -14,7 +14,10 @@ only happen in a major release.
+    `testpypi` (optionally require a manual approval for `pypi`).
+ 3. The GitHub account (`Mudiambat13`) is already set in `pyproject.toml`, `mkdocs.yml`,
+    `README.md` and `docs/`; change it there if the repository moves.
+-4. Enable GitHub Pages with the source "GitHub Actions" to publish the docs.
++4. Enable GitHub Pages with the source "GitHub Actions" to publish the docs. Do not
++   accept the suggested "Jekyll" or "Static HTML" workflows GitHub offers: they
++   also deploy to Pages on every push and conflict with `docs.yml` (which builds
++   the MkDocs site).
+ 
+ ## Each release
+ 
+diff --git a/tests/test_notebooks.py b/tests/test_notebooks.py
+index 96c0238..919c95e 100644
+--- a/tests/test_notebooks.py
++++ b/tests/test_notebooks.py
+@@ -1,5 +1,7 @@
+ """Execute the tutorial notebooks and check key outputs (no network needed)."""
+ 
++import asyncio
++import sys
+ from pathlib import Path
+ 
+ import pytest
+@@ -8,6 +10,9 @@ nbformat = pytest.importorskip("nbformat")
+ nbclient = pytest.importorskip("nbclient")
+ pytest.importorskip("ipykernel")
+ 
++if sys.platform == "win32":  # pyzmq needs the selector loop on Windows
++    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
++
+ NOTEBOOKS = Path(__file__).resolve().parents[1] / "notebooks"
+ 
+ EXPECTED = {

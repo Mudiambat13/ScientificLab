@@ -14,7 +14,10 @@ only happen in a major release.
    `testpypi` (optionally require a manual approval for `pypi`).
 3. The GitHub account (`Mudiambat13`) is already set in `pyproject.toml`, `mkdocs.yml`,
    `README.md` and `docs/`; change it there if the repository moves.
-4. Enable GitHub Pages with the source "GitHub Actions" to publish the docs.
+4. Enable GitHub Pages with the source "GitHub Actions" to publish the docs. Do not
+   accept the suggested "Jekyll" or "Static HTML" workflows GitHub offers: they
+   also deploy to Pages on every push and conflict with `docs.yml` (which builds
+   the MkDocs site).
 
 ## Each release
 

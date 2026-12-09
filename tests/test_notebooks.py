@@ -1,5 +1,7 @@
 """Execute the tutorial notebooks and check key outputs (no network needed)."""
 
+import asyncio
+import sys
 from pathlib import Path
 
 import pytest
@@ -7,6 +9,9 @@ import pytest
 nbformat = pytest.importorskip("nbformat")
 nbclient = pytest.importorskip("nbclient")
 pytest.importorskip("ipykernel")
+
+if sys.platform == "win32":  # pyzmq needs the selector loop on Windows
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 NOTEBOOKS = Path(__file__).resolve().parents[1] / "notebooks"
 
